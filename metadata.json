@@ -1,0 +1,6 @@
+{
+  "name": "EsterLab AR",
+  "description": "Phòng thí nghiệm Hóa học 3D AR nhận diện thao tác tay theo thời gian thực qua camera cho Chương 1: Ester – Lipid.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
