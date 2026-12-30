@@ -573,9 +573,9 @@ export function evaluateReaction(
           ? 'Bọt xà phòng & nhũ tương'
           : `${fat.name} nổi trên NaOH`,
       observation: saltedOut
-        ? `Dung dịch NaCl bão hòa làm giảm độ tan của muối ${fat.soapName} và tăng tỉ trọng lớp dưới, tách hẳn khối xà phòng trắng đặc nổi lên trên lớp glixerol + NaCl.`
+        ? `Dung dịch NaCl bão hòa làm giảm độ tan của muối ${fat.soapName} và tăng tỉ trọng lớp dưới, tách hẳn khối xà phòng trắng đặc nổi lên trên lớp glycerol + NaCl.`
         : isComplete
-          ? `Tạo thành hỗn hợp đặc sệt gồm xà phòng (${fat.soapName}) và glixerol. Thêm NaCl bão hòa để kết tinh tách lớp xà phòng rõ rệt.`
+          ? `Tạo thành hỗn hợp đặc sệt gồm xà phòng (${fat.soapName}) và glycerol. Thêm NaCl bão hòa để kết tinh tách lớp xà phòng rõ rệt.`
           : p > 0.25
             ? `${fat.name} đang phản ứng với NaOH, hỗn hợp đục sánh và bắt đầu nổi bọt xà phòng.`
             : `${fat.name} (${fat.stateDesc}) nhẹ hơn và không tan nên nổi lên trên lớp dung dịch NaOH.`,
@@ -588,7 +588,7 @@ export function evaluateReaction(
         color: lowerBaseColor,
         opacity: saltedOut ? 0.6 : isEmulsion ? 0.78 : 0.62,
         fraction: 1 - topFraction,
-        label: saltedOut ? 'Dung dịch glixerol + NaCl' : isComplete ? 'Dung dịch chứa glixerol' : 'Dung dịch NaOH 20%',
+        label: saltedOut ? 'Dung dịch glycerol + NaCl' : isComplete ? 'Dung dịch chứa glycerol' : 'Dung dịch NaOH 20%',
       },
       topLayer: {
         color: topColor,
@@ -685,10 +685,10 @@ export function evaluateReaction(
       equation: `${fat.formula} + 3H₂O ⇌ 3${fat.acidFormula} + C₃H₅(OH)₃`,
       conditionText: 'H₂SO₄ đặc, t° (thuận nghịch)',
       phase: 'two_layers',
-      phaseLabel: isComplete ? 'Cân bằng: Acid béo + Glixerol' : 'Đang thủy phân thuận nghịch',
+      phaseLabel: isComplete ? 'Cân bằng: Acid béo + Glycerol' : 'Đang thủy phân thuận nghịch',
       observation: isComplete
-        ? `Phản ứng thuận nghịch tạo ${fat.acidName} không tan nổi lên trên và glixerol tan trong lớp nước có H₂SO₄ phía dưới.`
-        : `${fat.name} đang được thủy phân bởi nước có xúc tác H₂SO₄ đặc tạo dần ${fat.acidName} và glixerol.`,
+        ? `Phản ứng thuận nghịch tạo ${fat.acidName} không tan nổi lên trên và glycerol tan trong lớp nước có H₂SO₄ phía dưới.`
+        : `${fat.name} đang được thủy phân bởi nước có xúc tác H₂SO₄ đặc tạo dần ${fat.acidName} và glycerol.`,
       progress: p,
       isComplete,
       bubbleIntensity: Math.max(hotBoiling * 0.62, state.stirIntensity * 0.35),
@@ -698,7 +698,7 @@ export function evaluateReaction(
         color: '#e0f2fe',
         opacity: 0.6,
         fraction: 0.62,
-        label: isComplete ? 'Glixerol + H₂O + H₂SO₄' : 'H₂O + H₂SO₄ đặc',
+        label: isComplete ? 'Glycerol + H₂O + H₂SO₄' : 'H₂O + H₂SO₄ đặc',
       },
       topLayer: {
         color: topColor,
@@ -791,9 +791,9 @@ export function evaluateReaction(
       phase: 'two_layers',
       phaseLabel: isComplete ? `Đã tạo ${fattyAcid.fatName}` : 'Đang tạo chất béo',
       observation: isComplete
-        ? `3 phân tử ${fattyAcid.name} đã ester hóa với glixerol tạo triglixerit ${fattyAcid.fatName} nổi lên lớp trên.`
+        ? `3 phân tử ${fattyAcid.name} đã ester hóa với glycerol tạo triglixerit ${fattyAcid.fatName} nổi lên lớp trên.`
         : hasCat
-          ? `${fattyAcid.name} đang phản ứng với glixerol trong môi trường H₂SO₄ đặc khi đun nóng.`
+          ? `${fattyAcid.name} đang phản ứng với glycerol trong môi trường H₂SO₄ đặc khi đun nóng.`
           : 'Cần thêm xúc tác H₂SO₄ đặc để đẩy nhanh phản ứng tạo chất béo.',
       progress: p,
       isComplete,
@@ -804,7 +804,7 @@ export function evaluateReaction(
         color: hasCat ? '#f1e4c9' : '#e0f2fe',
         opacity: 0.62,
         fraction: 0.58,
-        label: hasCat ? 'Glixerol + H₂O + H₂SO₄' : 'Glixerol (C₃H₅(OH)₃)',
+        label: hasCat ? 'Glycerol + H₂O + H₂SO₄' : 'Glycerol (C₃H₅(OH)₃)',
       },
       topLayer: {
         color: topColor,
@@ -994,7 +994,7 @@ export function evaluateReaction(
       bottomLabel = 'Dung dịch NaCl bão hòa';
     } else if (has('GLYCEROL')) {
       bottomColor = '#e0f2fe';
-      bottomLabel = 'Glixerol (C₃H₅(OH)₃)';
+      bottomLabel = 'Glycerol (C₃H₅(OH)₃)';
     } else if (has('H2SO4')) {
       bottomColor = '#f1e4c9';
       bottomLabel = 'Dung dịch H₂SO₄';
@@ -1022,7 +1022,7 @@ export function evaluateReaction(
       hintText: fat
         ? 'Rót thêm NaOH (xà phòng hóa), Br₂ (thử nối đôi), H₂/Ni (hiđro hóa) hoặc H₂O + H₂SO₄ (thủy phân).'
         : fattyAcid
-          ? 'Rót thêm NaOH (trung hòa), Glixerol + H₂SO₄ (tạo chất béo), Br₂ hoặc H₂/Ni.'
+          ? 'Rót thêm NaOH (trung hòa), Glycerol + H₂SO₄ (tạo chất béo), Br₂ hoặc H₂/Ni.'
           : 'Rót thêm thuốc thử phù hợp để kích hoạt phản ứng hóa học.',
     };
   }
@@ -1075,7 +1075,7 @@ export function evaluateReaction(
     hintText: fat
       ? 'Thêm NaOH (xà phòng hóa), Br₂ (thử nối đôi C=C), H₂/Ni (hiđro hóa) hoặc H₂O + H₂SO₄.'
       : fattyAcid
-        ? 'Thêm NaOH (trung hòa), Glixerol + H₂SO₄ (tổng hợp chất béo), Br₂ hoặc H₂/Ni.'
+        ? 'Thêm NaOH (trung hòa), Glycerol + H₂SO₄ (tổng hợp chất béo), Br₂ hoặc H₂/Ni.'
         : 'Thêm chất phản ứng tiếp theo vào bình.',
   };
 }

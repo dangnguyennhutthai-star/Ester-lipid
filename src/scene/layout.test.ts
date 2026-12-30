@@ -4,7 +4,7 @@ import { computeBottleLayout, computeCameraFit, computeVesselZ } from './layout'
 
 test('portrait phone layout keeps every bottle strictly inside horizontal viewport frustum', () => {
   const portraitAspects = [0.46, 0.56, 0.68]; // tall phone, standard phone, compact split screen
-  const counts = [3, 4, 5, 6, 12];
+  const counts = [3, 4, 5, 6, 12, 13];
 
   for (const aspect of portraitAspects) {
     for (const count of counts) {
@@ -44,7 +44,7 @@ test('desktop layout keeps flanking symmetric arcs around vessel', () => {
 test('portrait camera keeps beaker mouth below top card and front bottles above bottom dock', () => {
   const aspects = [0.46, 0.56, 0.65]; // tall phone, standard phone, short in-browser phone frame (e.g. 390x600)
   for (const aspect of aspects) {
-    for (const count of [5, 6, 12]) {
+    for (const count of [5, 6, 12, 13]) {
       const cam = computeCameraFit(aspect, count);
       const vesselZ = computeVesselZ(aspect);
       const slots = computeBottleLayout(count, aspect);

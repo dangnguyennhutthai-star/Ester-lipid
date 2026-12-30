@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import type { ReagentSpec } from '../chemistry/data';
 import {
   createBottleLabelTexture,
-  createBottleNameTagTexture,
   createContactShadowTexture,
   createFlaskScaleTexture,
   createHotplateDisplay,
@@ -15,7 +14,6 @@ export interface BottleHandle {
   homePos: THREE.Vector3;
   liquidMesh: THREE.Mesh;
   capGroup: THREE.Group;
-  nameTag: THREE.Sprite;
   highlightRing: THREE.Mesh;
   shadowMesh: THREE.Mesh;
   hitProxy: THREE.Mesh;
@@ -202,22 +200,6 @@ export function buildReagentBottle(
   group.add(labelMesh);
   disposables.push(labelTex, labelGeo, labelMat);
 
-  // 5b. Sleek dark high-contrast nameplate resting just in front of bottle base (zero collision with beaker or top card)
-  const nameTagTex = createBottleNameTagTexture(reagent, maxAniso);
-  const nameTagMat = new THREE.SpriteMaterial({
-    map: nameTagTex,
-    transparent: true,
-    depthTest: true,
-    depthWrite: false,
-  });
-  const nameTag = new THREE.Sprite(nameTagMat);
-  nameTag.position.set(0, 0.04, 0.58);
-  nameTag.center.set(0.5, 0.5);
-  nameTag.scale.set(1.22, 1.22 * (112 / 512), 1);
-  nameTag.renderOrder = 9;
-  group.add(nameTag);
-  disposables.push(nameTagTex, nameTagMat);
-
   // 6. Soft grounded contact shadow disc & interactive hover highlight ring
   const shadowGeo = new THREE.CircleGeometry(0.56, 24);
   const shadowMat = new THREE.MeshBasicMaterial({
@@ -261,7 +243,6 @@ export function buildReagentBottle(
     homePos: homePos.clone(),
     liquidMesh,
     capGroup,
-    nameTag,
     highlightRing,
     shadowMesh,
     hitProxy,

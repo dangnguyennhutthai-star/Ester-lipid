@@ -38,57 +38,28 @@ export function createBottleLabelTexture(reagent: ReagentSpec, maxAniso: number)
 
   // Tall vivid color accent header band
   ctx.fillStyle = reagent.labelAccent;
-  ctx.fillRect(8, 8, w - 16, 60);
+  ctx.fillRect(8, 8, w - 16, 62);
 
   ctx.fillStyle = '#ffffff';
-  ctx.font = '800 26px "Plus Jakarta Sans", system-ui, sans-serif';
+  ctx.font = '800 24px "Plus Jakarta Sans", system-ui, sans-serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText(reagent.roleLabel.toUpperCase(), 28, 39, w - 200);
+  ctx.fillText(reagent.roleLabel.toUpperCase(), 28, 40, w - 190);
 
   ctx.textAlign = 'right';
-  ctx.font = '800 25px "IBM Plex Mono", monospace';
-  ctx.fillText(reagent.molarMass, w - 28, 39);
+  ctx.font = '800 24px "IBM Plex Mono", monospace';
+  ctx.fillText(reagent.molarMass, w - 28, 40);
 
-  // Primary: HUGE bold black Vietnamese reagent name
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#000000';
-  const nameSize = fitCanvasFont(
-    ctx,
-    reagent.shortName,
-    w - 60,
-    84,
-    50,
-    '800',
-    '"Plus Jakarta Sans", system-ui, sans-serif',
-  );
-  ctx.font = `800 ${nameSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
-  ctx.fillText(reagent.shortName, w / 2, 152);
+  // Subtle decorative horizontal lab lines in clean white middle area (sharp HTML tag sits cleanly here)
+  ctx.fillStyle = '#cbd5e1';
+  ctx.fillRect(42, 114, w - 84, 3);
+  ctx.fillRect(42, 272, w - 84, 3);
 
-  // Secondary: Thick high-contrast chemical formula with subtle stroke for crispness
-  const formulaSize = fitCanvasFont(
-    ctx,
-    reagent.formula,
-    w - 56,
-    62,
-    36,
-    '700',
-    '"IBM Plex Mono", monospace',
-  );
-  ctx.font = `700 ${formulaSize}px "IBM Plex Mono", monospace`;
-  ctx.lineWidth = 2.5;
-  ctx.strokeStyle = '#020617';
-  ctx.strokeText(reagent.formula, w / 2, 242);
-  ctx.fillStyle = '#020617';
-  ctx.fillText(reagent.formula, w / 2, 242);
-
-  // Divider + clean hazard footer
-  ctx.fillStyle = '#94a3b8';
-  ctx.fillRect(36, 304, w - 72, 4);
-
+  // Footer hazard indicator
   ctx.fillStyle = '#0f172a';
+  ctx.textAlign = 'center';
   ctx.font = '800 26px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText(reagent.hazardText, w / 2, 342);
+  ctx.fillText(reagent.hazardText, w / 2, 330);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;

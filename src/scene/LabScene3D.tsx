@@ -70,6 +70,7 @@ export function LabScene3D({
   onGrabReagent,
 }: LabScene3DProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const labelRefs = useRef<Map<ReagentId, HTMLDivElement>>(new Map());
 
   // Store latest React props in refs so the WebGL scene mounts once and never resets
   const propsRef = useRef({
@@ -260,16 +261,6 @@ export function LabScene3D({
         b.group.rotation.y = slots[i].yaw;
         b.group.scale.setScalar(scale);
         b.currentScale = scale;
-
-        const tagW = isPortrait
-          ? bottles.length >= 9
-            ? 1.02
-            : 1.08
-          : bottles.length >= 9
-            ? 1.12
-            : 1.24;
-        b.nameTag.scale.set(tagW, tagW * (112 / 512), 1);
-        b.nameTag.position.set(0, isPortrait ? 0.18 : 0.17, 0.58);
       });
     };
 
@@ -782,8 +773,26 @@ export function LabScene3D({
         b.group.rotation.z = b.tiltAngle;
         b.capGroup.position.y = capLift > 0.02 ? 1.60 + capLift : 1.60;
         b.capGroup.visible = capLift < 0.25;
-        // Hide floating nameplate briefly while tilted & pouring so the stream stays clear
-        b.nameTag.visible = Math.abs(b.tiltAngle) < 0.45 && b !== pouringBottle;
+
+        // Project crisp Retina HTML label cleanly over the front belly of each 3D bottle (zero WebGL mipmap blur!)
+        const labelEl = labelRefs.current.get(b.reagent.id);
+        if (labelEl) {
+          const isPouring = Math.abs(b.tiltAngle) > 0.48 || b === pouringBottle;
+          _vec3.set(0, 0.52, 0);
+          b.group.localToWorld(_vec3);
+          _vec3.project(camera);
+          if (_vec3.z > 1 || _vec3.z < -1) {
+            labelEl.style.opacity = '0';
+          } else {
+            const viewW = container.clientWidth || window.innerWidth;
+            const viewH = container.clientHeight || window.innerHeight;
+            const px = (_vec3.x * 0.5 + 0.5) * viewW;
+            const py = (-_vec3.y * 0.5 + 0.5) * viewH;
+            labelEl.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0) translate(-50%, -50%)`;
+            labelEl.style.opacity = isPouring ? '0.92' : '1';
+            labelEl.style.zIndex = String(Math.round((b.group.position.z + 10) * 10) + (isUserGrabbed || isPouring ? 500 : 0));
+          }
+        }
 
         // Subtle lift ring & contact shadow attenuation when elevated
         const ringMat = b.highlightRing.material as THREE.MeshBasicMaterial;
@@ -1113,5 +1122,59 @@ export function LabScene3D({
     };
   }, []);
 
-  return <div ref={mountRef} className="absolute inset-0 w-full h-full" />;
+  const isCrowded = reagentIds.length >= 9;
+
+  return (
+    <>
+      <div ref={mountRef} className="absolute inset-0 w-full h-full" />
+      {/* Crisp high-DPI HTML reagent labels projected smoothly onto each 3D bottle */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-[5] overflow-hidden"
+      >
+        {reagentIds.map((id) => {
+          const r = REAGENTS[id];
+          if (!r) return null;
+          const compactName = r.id === 'NACL' && isCrowded ? 'NaCl (bh)' : r.shortName;
+          return (
+            <div
+              key={id}
+              ref={(el) => {
+                if (el) labelRefs.current.set(id, el);
+                else labelRefs.current.delete(id);
+              }}
+              className={`absolute left-0 top-0 flex flex-col items-center rounded-md border text-center shadow-md transition-opacity duration-150 will-change-transform ${
+                isCrowded ? 'px-[3px] py-[2px] md:px-2 md:py-[3px]' : 'px-1.5 py-[2px] md:px-2.5 md:py-[4px]'
+              }`}
+              style={{
+                opacity: 0,
+                backgroundColor: 'rgba(10, 16, 28, 0.96)',
+                borderColor: r.labelAccent,
+              }}
+            >
+              <span
+                className={`whitespace-nowrap font-bold leading-[1.15] text-white ${
+                  isCrowded ? 'text-[8.2px] tracking-[-0.02em] md:text-[11.5px] md:tracking-normal' : 'text-[10.5px] md:text-[12.5px]'
+                }`}
+              >
+                <span className="md:hidden">{compactName}</span>
+                <span className="hidden md:inline">{r.shortName}</span>
+              </span>
+              <span
+                className={`whitespace-nowrap font-mono font-semibold leading-[1.15] text-sky-200 ${
+                  isCrowded
+                    ? 'hidden md:block md:text-[9.5px]'
+                    : r.formula.length > 12
+                      ? 'hidden md:block md:text-[9.5px]'
+                      : 'text-[8.5px] md:text-[10.5px]'
+                }`}
+              >
+                {r.formula}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </>
+  );
 }

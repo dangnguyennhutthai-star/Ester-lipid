@@ -28,9 +28,9 @@ export function computeBottleLayout(count: number, aspect: number): BottleSlot[]
     // Using 3 columns for <= 6 bottles (or 4 columns for sandbox 12 bottles) keeps EVERY bottle inside viewport width!
     const cols = count <= 2 ? count : count <= 6 ? 3 : 4;
     const rows = Math.ceil(count / cols);
-    const colSpacing = cols === 4 ? 1.18 : 1.52;
-    const rowSpacing = rows >= 3 ? 1.88 : 2.12;
-    const startZ = count <= 3 ? 1.85 : rows === 2 ? 1.45 : 1.15;
+    const colSpacing = cols === 4 ? 1.30 : 1.52;
+    const rowSpacing = rows >= 4 ? 1.52 : rows >= 3 ? 1.88 : 2.12;
+    const startZ = count <= 3 ? 1.85 : rows === 2 ? 1.45 : rows === 3 ? 1.15 : 0.72;
 
     for (let i = 0; i < count; i++) {
       const r = Math.floor(i / cols);
@@ -77,13 +77,22 @@ export function computeBottleLayout(count: number, aspect: number): BottleSlot[]
       [4.15, 0.92],
     ];
   } else {
-    // Two-tier staggered rack for sandbox mode (9–12+ reagents)
+    // Two-tier staggered flanking rack for sandbox mode (keeps central beaker 100% unobstructed!)
     const backCount = Math.ceil(count / 2);
     const frontCount = count - backCount;
-    for (let i = 0; i < backCount; i++) {
-      const t = backCount === 1 ? 0.5 : i / (backCount - 1);
-      const angle = Math.PI * 0.90 - t * Math.PI * 0.80;
-      raw.push([Math.cos(angle) * 4.85, -Math.sin(angle) * 2.05 - 0.95]);
+    const backLeft = Math.ceil(backCount / 2);
+    const backRight = backCount - backLeft;
+    for (let i = 0; i < backLeft; i++) {
+      const t = backLeft <= 1 ? 0.5 : i / (backLeft - 1);
+      const x = -4.9 + t * 3.05; // -4.9 .. -1.85
+      const z = -0.65 - Math.sin(t * Math.PI * 0.5) * 1.95;
+      raw.push([x, z]);
+    }
+    for (let i = 0; i < backRight; i++) {
+      const t = backRight <= 1 ? 0.5 : i / (backRight - 1);
+      const x = 1.85 + t * 3.05; // 1.85 .. 4.9
+      const z = -2.6 + (1 - Math.cos(t * Math.PI * 0.5)) * 1.95;
+      raw.push([x, z]);
     }
     const frontSlots: Array<[number, number]> = [
       [-4.35, 1.35],
@@ -131,16 +140,19 @@ export function computeCameraFit(aspect: number, bottleCount: number): CameraFit
     const fov = 46;
     const cols = bottleCount <= 2 ? bottleCount : bottleCount <= 6 ? 3 : 4;
     const rows = Math.ceil(Math.max(1, bottleCount) / cols);
-    const colSpacing = cols === 4 ? 1.18 : 1.52;
+    const colSpacing = cols === 4 ? 1.30 : 1.52;
     // Required half-width = outermost bottle center + bottle radius + breathing margin
     const halfWidth = ((cols - 1) / 2) * colSpacing + 0.68;
     const tanHalfFov = Math.tan(((fov / 2) * Math.PI) / 180);
     // Calculate minimum distance from camera to closest bottle row so horizontal frustum fits
     const distFromWidth = halfWidth / (tanHalfFov * safeAspect);
-    const camZ = Math.max(15.2, Math.min(23.0, distFromWidth + 4.4 + (rows >= 3 ? 2.8 : 0)));
-    const camY = rows >= 3 ? 10.6 : 9.1;
-    const lookY = rows >= 3 ? 0.85 : 0.62;
-    const lookZ = rows >= 3 ? 1.35 : 0.65;
+    const camZ = Math.max(
+      15.2,
+      Math.min(23.5, distFromWidth + 4.4 + (rows >= 4 ? 3.8 : rows >= 3 ? 2.8 : 0)),
+    );
+    const camY = rows >= 4 ? 11.4 : rows >= 3 ? 10.6 : 9.1;
+    const lookY = rows >= 4 ? 0.92 : rows >= 3 ? 0.85 : 0.62;
+    const lookZ = rows >= 4 ? 1.72 : rows >= 3 ? 1.35 : 0.65;
     return {
       position: [0, camY, camZ],
       lookAt: [0, lookY, lookZ],
