@@ -31,6 +31,16 @@ const GESTURES = [
     title: 'Giơ 2 ngón tay (Chữ V)',
     desc: 'Giữ nhẹ trong khoảnh khắc để bật hoặc tắt bếp đun nóng dung dịch.',
   },
+  {
+    icon: RefreshCw,
+    title: 'Lắc tay ngang',
+    desc: 'Lắc nhẹ bàn tay qua lại trước camera để khuấy đều dung dịch nhanh hơn.',
+  },
+  {
+    icon: Hand,
+    title: 'Xòe mở 5 ngón tay',
+    desc: 'Giữ nguyên bàn tay mở khoảng 1 giây để làm mới sạch bình phản ứng.',
+  },
 ];
 
 export function HandGuideDialog({ open, onClose }: HandGuideDialogProps) {

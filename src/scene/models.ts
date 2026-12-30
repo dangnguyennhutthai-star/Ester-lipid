@@ -37,6 +37,8 @@ export interface ReactionVesselHandle {
   topMeniscusMat: THREE.MeshPhysicalMaterial;
   foamGroup: THREE.Group;
   foamMat: THREE.MeshStandardMaterial;
+  soapCrustMesh: THREE.Mesh;
+  soapCrustMat: THREE.MeshStandardMaterial;
   bubbles: THREE.InstancedMesh;
   emulsionDroplets: THREE.InstancedMesh;
   emulsionMat: THREE.MeshPhysicalMaterial;
@@ -44,6 +46,9 @@ export interface ReactionVesselHandle {
   splashMat: THREE.MeshPhysicalMaterial;
   rippleRings: THREE.Mesh[];
   vapor: THREE.InstancedMesh;
+  vaporMat: THREE.MeshBasicMaterial;
+  thermometerColumn: THREE.Mesh;
+  thermometerMat: THREE.MeshStandardMaterial;
   stirRod: THREE.Mesh;
   hotplateGlowMat: THREE.MeshStandardMaterial;
   hotplateDisplay: ReturnType<typeof createHotplateDisplay>;
@@ -476,6 +481,21 @@ export function buildReactionVessel(
   liquidGroup.add(foamGroup);
   disposables.push(foamSphereGeo, foamMat);
 
+  // Solid creamy salted-out soap cake crust floating on top (when NaCl bão hòa is added)
+  const soapCrustGeo = new THREE.CylinderGeometry(0.675, 0.665, 0.14, 28);
+  const soapCrustMat = new THREE.MeshStandardMaterial({
+    color: 0xf8f4e8,
+    roughness: 0.78,
+    metalness: 0.0,
+    transparent: true,
+    opacity: 0,
+  });
+  const soapCrustMesh = new THREE.Mesh(soapCrustGeo, soapCrustMat);
+  soapCrustMesh.visible = false;
+  soapCrustMesh.renderOrder = 4;
+  liquidGroup.add(soapCrustMesh);
+  disposables.push(soapCrustGeo, soapCrustMat);
+
   // Concentric surface ripple rings (pour impact, magnetic stirring vortex, boiling)
   const rippleGeo = new THREE.RingGeometry(0.09, 0.155, 32);
   const rippleRings: THREE.Mesh[] = [];
@@ -624,6 +644,70 @@ export function buildReactionVessel(
   group.add(scaleMesh);
   disposables.push(scaleTex, scaleGeo, scaleMat);
 
+  // 3D glass thermometer mounted along the right edge of the beaker (color shifts blue -> amber -> red)
+  const thermGroup = new THREE.Group();
+  thermGroup.position.set(0.56, vesselBaseY + 0.18, 0.28);
+  thermGroup.rotation.z = -0.14;
+
+  const thermStemGeo = new THREE.CylinderGeometry(0.042, 0.042, 1.92, 16);
+  const thermStemMat = new THREE.MeshPhysicalMaterial({
+    color: 0xf8fafc,
+    roughness: 0.12,
+    metalness: 0.05,
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false,
+  });
+  const thermStem = new THREE.Mesh(thermStemGeo, thermStemMat);
+  thermStem.position.y = 0.96;
+  thermStem.renderOrder = 6;
+  thermGroup.add(thermStem);
+
+  const thermBulbGlassGeo = new THREE.SphereGeometry(0.072, 14, 14);
+  const thermBulbGlass = new THREE.Mesh(thermBulbGlassGeo, thermStemMat);
+  thermBulbGlass.position.y = 0.02;
+  thermBulbGlass.renderOrder = 6;
+  thermGroup.add(thermBulbGlass);
+
+  const thermometerMat = new THREE.MeshStandardMaterial({
+    color: 0x38bdf8,
+    emissive: new THREE.Color(0x38bdf8),
+    emissiveIntensity: 0.42,
+    roughness: 0.25,
+    metalness: 0.1,
+  });
+  const thermBulbCoreGeo = new THREE.SphereGeometry(0.052, 12, 12);
+  const thermBulbCore = new THREE.Mesh(thermBulbCoreGeo, thermometerMat);
+  thermBulbCore.position.y = 0.02;
+  thermBulbCore.renderOrder = 5;
+  thermGroup.add(thermBulbCore);
+
+  const thermColGeo = new THREE.CylinderGeometry(0.02, 0.02, 1.0, 10);
+  thermColGeo.translate(0, 0.5, 0);
+  const thermometerColumn = new THREE.Mesh(thermColGeo, thermometerMat);
+  thermometerColumn.position.y = 0.05;
+  thermometerColumn.scale.set(1, 0.35, 1);
+  thermometerColumn.renderOrder = 5;
+  thermGroup.add(thermometerColumn);
+
+  const thermCapGeo = new THREE.CylinderGeometry(0.048, 0.044, 0.09, 14);
+  const thermCapMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4, metalness: 0.55 });
+  const thermCap = new THREE.Mesh(thermCapGeo, thermCapMat);
+  thermCap.position.y = 1.94;
+  thermGroup.add(thermCap);
+
+  group.add(thermGroup);
+  disposables.push(
+    thermStemGeo,
+    thermStemMat,
+    thermBulbGlassGeo,
+    thermometerMat,
+    thermBulbCoreGeo,
+    thermColGeo,
+    thermCapGeo,
+    thermCapMat,
+  );
+
   return {
     group,
     liquidGroup,
@@ -637,6 +721,8 @@ export function buildReactionVessel(
     topMeniscusMat,
     foamGroup,
     foamMat,
+    soapCrustMesh,
+    soapCrustMat,
     bubbles,
     emulsionDroplets,
     emulsionMat,
@@ -644,6 +730,9 @@ export function buildReactionVessel(
     splashMat,
     rippleRings,
     vapor,
+    vaporMat,
+    thermometerColumn,
+    thermometerMat,
     stirRod,
     hotplateGlowMat,
     hotplateDisplay,

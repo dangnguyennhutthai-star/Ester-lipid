@@ -3,7 +3,12 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { REAGENTS, type ReagentId } from '../chemistry/data';
 import type { ReactionEvaluation } from '../chemistry/engine';
-import { shouldPourBottle, type HandGestureState } from '../chemistry/handGestures';
+import {
+  createShakeDetectorState,
+  shouldPourBottle,
+  updateHorizontalShake,
+  type HandGestureState,
+} from '../chemistry/handGestures';
 import { buildReagentBottle, buildReactionVessel, type BottleHandle } from './models';
 import { computeBottleLayout, computeCameraFit, computeVesselZ, isPortraitViewport } from './layout';
 import { createArReticleTexture, createSlateSurfaceTextures } from './textures';
@@ -25,6 +30,9 @@ export interface LabScene3DProps {
   onPourReagent: (reagentId: ReagentId, volumeMl?: number) => void;
   onStirPulse: () => void;
   onToggleHeater: () => void;
+  onResetFlask: () => void;
+  onInspectMolecule: (reagentId: ReagentId) => void;
+  onOpenPalmProgress?: (progress: number) => void;
   onHoverReagent: (reagentId: ReagentId | null) => void;
   onGrabReagent: (reagentId: ReagentId | null) => void;
 }
@@ -66,11 +74,14 @@ export function LabScene3D({
   onPourReagent,
   onStirPulse,
   onToggleHeater,
+  onResetFlask,
+  onInspectMolecule,
+  onOpenPalmProgress,
   onHoverReagent,
   onGrabReagent,
 }: LabScene3DProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
-  const labelRefs = useRef<Map<ReagentId, HTMLDivElement>>(new Map());
+  const labelRefs = useRef<Map<ReagentId, HTMLButtonElement>>(new Map());
 
   // Store latest React props in refs so the WebGL scene mounts once and never resets
   const propsRef = useRef({
@@ -83,6 +94,9 @@ export function LabScene3D({
     onPourReagent,
     onStirPulse,
     onToggleHeater,
+    onResetFlask,
+    onInspectMolecule,
+    onOpenPalmProgress,
     onHoverReagent,
     onGrabReagent,
   });
@@ -96,6 +110,9 @@ export function LabScene3D({
     onPourReagent,
     onStirPulse,
     onToggleHeater,
+    onResetFlask,
+    onInspectMolecule,
+    onOpenPalmProgress,
     onHoverReagent,
     onGrabReagent,
   };
@@ -253,7 +270,7 @@ export function LabScene3D({
       // Also reposition existing bottles cleanly when switching portrait <-> landscape
       const slots = computeBottleLayout(bottles.length, aspect);
       const isPortrait = isPortraitViewport(aspect);
-      const scale = isPortrait && bottles.length >= 9 ? 0.84 : 1.0;
+      const scale = isPortrait && bottles.length >= 9 ? 0.84 : isPortrait && bottles.length >= 7 ? 0.90 : 1.0;
       bottles.forEach((b, i) => {
         if (!slots[i]) return;
         b.homePos.set(slots[i].x, slots[i].y, slots[i].z);
@@ -273,7 +290,12 @@ export function LabScene3D({
       hitProxies = [];
 
       const slots = computeBottleLayout(ids.length, currentAspect);
-      const scale = isPortraitViewport(currentAspect) && ids.length >= 9 ? 0.84 : 1.0;
+      const scale =
+        isPortraitViewport(currentAspect) && ids.length >= 9
+          ? 0.84
+          : isPortraitViewport(currentAspect) && ids.length >= 7
+            ? 0.90
+            : 1.0;
       ids.forEach((id, i) => {
         const spec = REAGENTS[id];
         if (!spec || !slots[i]) return;
@@ -331,10 +353,19 @@ export function LabScene3D({
     let grabbedBottle: BottleHandle | null = null;
     let hoveredBottle: BottleHandle | null = null;
     let pointerDown = false;
+    let pointerDownAt = 0;
+    let pointerDownX = 0;
+    let pointerDownY = 0;
+    let pointerMoved = false;
     let lastStirPulse = 0;
     let lastHeaterToggle = 0;
+    let lastResetAt = 0;
     let twoFingersHeldMs = 0;
     let twoFingersToggled = false;
+    let openPalmHeldMs = 0;
+    let openPalmTriggered = false;
+    let lastReportedPalmProg = 0;
+    let shakeState = createShakeDetectorState();
 
     // Scripted auto-pour animation when user taps quick-pour button in dock
     let autoPourState: {
@@ -417,6 +448,9 @@ export function LabScene3D({
       updateNdcFromClient(e.clientX, e.clientY);
 
       if (pointerDown && grabbedBottle) {
+        if (Math.hypot(e.clientX - pointerDownX, e.clientY - pointerDownY) > 10) {
+          pointerMoved = true;
+        }
         raycaster.setFromCamera(ndc, camera);
         raycaster.ray.intersectPlane(dragPlane, dragPoint);
         grabbedBottle.group.position.x = THREE.MathUtils.clamp(dragPoint.x, -4.6, 4.6);
@@ -443,6 +477,10 @@ export function LabScene3D({
       const found = pickBottleAtNdc(ndc.x, ndc.y);
       if (found) {
         pointerDown = true;
+        pointerDownAt = performance.now();
+        pointerDownX = e.clientX;
+        pointerDownY = e.clientY;
+        pointerMoved = false;
         autoPourState = null;
         grabbedBottle = found;
         renderer.domElement.style.cursor = 'grabbing';
@@ -455,15 +493,21 @@ export function LabScene3D({
       if (!pointerDown) return;
       pointerDown = false;
       if (grabbedBottle) {
-        // Only pour on release if the user actually dragged the bottle directly above the beaker mouth
-        const horizDist = Math.hypot(
-          grabbedBottle.group.position.x,
-          grabbedBottle.group.position.z - currentVesselZ,
-        );
-        const dy = grabbedBottle.group.position.y;
-        if (horizDist < 1.65 && dy > 1.35 && grabbedBottle.pourCooldown <= 0) {
-          grabbedBottle.pourCooldown = 0.5;
-          propsRef.current.onPourReagent(grabbedBottle.reagent.id);
+        const tapDuration = performance.now() - pointerDownAt;
+        // Quick tap without dragging opens the 3D molecule structure viewer for this bottle
+        if (!pointerMoved && tapDuration < 260) {
+          propsRef.current.onInspectMolecule(grabbedBottle.reagent.id);
+        } else {
+          // Only pour on release if the user actually dragged the bottle directly above the beaker mouth
+          const horizDist = Math.hypot(
+            grabbedBottle.group.position.x,
+            grabbedBottle.group.position.z - currentVesselZ,
+          );
+          const dy = grabbedBottle.group.position.y;
+          if (horizDist < 1.65 && dy > 1.35 && grabbedBottle.pourCooldown <= 0) {
+            grabbedBottle.pourCooldown = 0.5;
+            propsRef.current.onPourReagent(grabbedBottle.reagent.id);
+          }
         }
         grabbedBottle = null;
         propsRef.current.onGrabReagent(null);
@@ -612,6 +656,39 @@ export function LabScene3D({
           propsRef.current.onStirPulse();
         }
 
+        // Deliberate horizontal hand shake stirs the solution even when not holding a bottle
+        if (!hand.state.isPinching) {
+          const res = updateHorizontalShake(shakeState, hand.state.cursorX, dt * 1000);
+          shakeState = res.next;
+          if (res.triggered && now - lastStirPulse > 500) {
+            lastStirPulse = now;
+            propsRef.current.onStirPulse();
+          }
+        }
+
+        // Open 5-finger palm held steady ~1.0s resets the reaction flask cleanly
+        if (hand.state.isOpenPalm) {
+          openPalmHeldMs += dt * 1000;
+          const prog = Math.min(1, openPalmHeldMs / 1000);
+          if (Math.abs(prog - lastReportedPalmProg) > 0.08 || prog === 1) {
+            lastReportedPalmProg = prog;
+            propsRef.current.onOpenPalmProgress?.(prog);
+          }
+          if (!openPalmTriggered && openPalmHeldMs >= 1000 && now - lastResetAt > 2000) {
+            openPalmTriggered = true;
+            lastResetAt = now;
+            propsRef.current.onResetFlask();
+            propsRef.current.onOpenPalmProgress?.(0);
+          }
+        } else {
+          openPalmHeldMs = 0;
+          openPalmTriggered = false;
+          if (lastReportedPalmProg !== 0) {
+            lastReportedPalmProg = 0;
+            propsRef.current.onOpenPalmProgress?.(0);
+          }
+        }
+
         // Pinch start -> grab closest bottle near cursor using 2D screen-space fallback across all row depths
         if (hand.state.isPinching && !wasHandPinching) {
           let found = pickBottleAtNdc(hx, hy);
@@ -668,6 +745,12 @@ export function LabScene3D({
         handCursorMat.opacity = 0;
         twoFingersHeldMs = 0;
         twoFingersToggled = false;
+        openPalmHeldMs = 0;
+        openPalmTriggered = false;
+        if (lastReportedPalmProg !== 0) {
+          lastReportedPalmProg = 0;
+          propsRef.current.onOpenPalmProgress?.(0);
+        }
         if (handGrabbedBottle) {
           handGrabbedBottle = null;
           propsRef.current.onGrabReagent(null);
@@ -850,6 +933,18 @@ export function LabScene3D({
       vessel.hotplateGlowMat.emissiveIntensity = heatGlow * 1.65;
       heaterLight.intensity = heatGlow * 3.8;
 
+      // Update 3D thermometer fluid column height & color (blue cold -> amber warm -> red hot)
+      const thermNorm = THREE.MathUtils.clamp((tempC - 20) / 70, 0, 1);
+      vessel.thermometerColumn.scale.y = 0.22 + thermNorm * 1.48;
+      if (thermNorm < 0.5) {
+        targetColor.set(0x38bdf8).lerp(new THREE.Color(0xf59e0b), thermNorm * 2);
+      } else {
+        targetColor.set(0xf59e0b).lerp(new THREE.Color(0xef4444), (thermNorm - 0.5) * 2);
+      }
+      vessel.thermometerMat.color.copy(targetColor);
+      vessel.thermometerMat.emissive.copy(targetColor);
+      vessel.thermometerMat.emissiveIntensity = 0.35 + thermNorm * 0.65;
+
       // Spin magnetic stir rod faster when stirring or boiling
       const stirSpeed = 1.2 + stir * 16 + (tempC > 65 ? 3.5 : 0);
       vessel.stirRod.rotation.y += dt * stirSpeed;
@@ -969,6 +1064,16 @@ export function LabScene3D({
         vessel.foamGroup.visible = false;
       }
 
+      // Creamy solid soap disc floating clearly on top when salted out with NaCl bão hòa
+      if (evalState.phase === 'salted_soap' && liquidHeight > 0.14) {
+        vessel.soapCrustMesh.visible = true;
+        vessel.soapCrustMesh.position.y = liquidHeight - 0.02 + Math.sin(elapsedTotal * 2.2) * 0.008;
+        vessel.soapCrustMat.opacity = THREE.MathUtils.damp(vessel.soapCrustMat.opacity, 0.96, 5, dt);
+      } else {
+        vessel.soapCrustMat.opacity = THREE.MathUtils.damp(vessel.soapCrustMat.opacity, 0, 8, dt);
+        if (vessel.soapCrustMat.opacity < 0.02) vessel.soapCrustMesh.visible = false;
+      }
+
       // Swirling emulsion / oil droplets near the phase interface
       const emulsionActive =
         liquidHeight > 0.16 &&
@@ -1058,6 +1163,8 @@ export function LabScene3D({
       const vaporStrength = evalState.vaporIntensity;
       if (vaporStrength > 0.05) {
         vessel.vapor.visible = true;
+        targetColor.set(evalState.vaporTint ?? '#f1f5f9');
+        vessel.vaporMat.color.lerp(targetColor, Math.min(1, dt * 4));
         for (let i = 0; i < vaporSeeds.length; i++) {
           const seed = vaporSeeds[i];
           const t = (seed.phase + elapsedTotal * seed.speed) % 1;
@@ -1122,28 +1229,40 @@ export function LabScene3D({
     };
   }, []);
 
-  const isCrowded = reagentIds.length >= 9;
+  const isCrowded = reagentIds.length >= 7;
+  const mobileShortNames: Partial<Record<ReagentId, string>> = {
+    NACL: 'NaCl (bh)',
+    ISOAMYL_OH: 'Isoamyl OH',
+    BENZYL_OH: 'Benzyl OH',
+    BUTYRIC_ACID: 'A. butyric',
+    CH3COOH: 'A. axetic',
+    C2H5OH: 'A. etylic',
+    H2SO4: 'H₂SO₄ đặc',
+  };
 
   return (
     <>
       <div ref={mountRef} className="absolute inset-0 w-full h-full" />
-      {/* Crisp high-DPI HTML reagent labels projected smoothly onto each 3D bottle */}
+      {/* Crisp high-DPI clickable HTML reagent labels projected smoothly onto each 3D bottle */}
       <div
-        aria-hidden="true"
         className="pointer-events-none fixed inset-0 z-[5] overflow-hidden"
       >
         {reagentIds.map((id) => {
           const r = REAGENTS[id];
           if (!r) return null;
-          const compactName = r.id === 'NACL' && isCrowded ? 'NaCl (bh)' : r.shortName;
+          const compactName = isCrowded ? (mobileShortNames[r.id] ?? r.shortName) : r.shortName;
           return (
-            <div
+            <button
               key={id}
+              type="button"
               ref={(el) => {
                 if (el) labelRefs.current.set(id, el);
                 else labelRefs.current.delete(id);
               }}
-              className={`absolute left-0 top-0 flex flex-col items-center rounded-md border text-center shadow-md transition-opacity duration-150 will-change-transform ${
+              onClick={() => onInspectMolecule(id)}
+              title={`Xem mô hình phân tử 3D: ${r.shortName} (${r.formula})`}
+              aria-label={`Xem cấu trúc phân tử 3D của ${r.shortName}`}
+              className={`pointer-events-auto absolute left-0 top-0 flex cursor-pointer flex-col items-center rounded-md border text-center shadow-md transition-opacity duration-150 will-change-transform hover:brightness-125 focus-visible:outline-2 focus-visible:outline-sky-400 ${
                 isCrowded ? 'px-[3px] py-[2px] md:px-2 md:py-[3px]' : 'px-1.5 py-[2px] md:px-2.5 md:py-[4px]'
               }`}
               style={{
@@ -1171,7 +1290,7 @@ export function LabScene3D({
               >
                 {r.formula}
               </span>
-            </div>
+            </button>
           );
         })}
       </div>

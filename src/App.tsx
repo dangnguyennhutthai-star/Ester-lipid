@@ -10,10 +10,15 @@ import {
   Waves,
   CheckCircle2,
   FlaskConical,
+  Trophy,
+  BookOpen,
+  ClipboardList,
+  Volume2,
+  VolumeX,
+  HelpCircle,
 } from 'lucide-react';
 import {
   EXPERIMENT_BY_ID,
-  EXPERIMENTS,
   REAGENTS,
   type ExperimentId,
   type ReagentId,
@@ -24,35 +29,47 @@ import {
   createInitialFlaskState,
   evaluateReaction,
   type FlaskState,
+  type ReactionId,
 } from './chemistry/engine';
+import {
+  CHALLENGES,
+  computeTotalPoints,
+  getQuickFaqs,
+  loadProgressState,
+  recordJournalEntry,
+  saveProgressState,
+  type LabProgressState,
+} from './chemistry/studyContent';
+import { LabAudioEngine } from './audio/labAudio';
 import { getGestureLabelVi, type HandGestureState } from './chemistry/handGestures';
 import { LabScene3D, type ActiveHandInput } from './scene/LabScene3D';
 import { CameraHandTracker, type CameraTrackerStatus } from './components/CameraHandTracker';
+import { ExperimentNavBar } from './components/ExperimentNavBar';
 import { HandGuideDialog } from './components/HandGuideDialog';
+import { MoleculeViewerDialog } from './components/MoleculeViewerDialog';
+import { ChallengesDrawer } from './components/ChallengesDrawer';
+import { NotebookDrawer } from './components/NotebookDrawer';
+import { JournalDrawer } from './components/JournalDrawer';
 
-const STORAGE_KEY = 'esterlab_completed_reactions_v1';
-
-function loadCompletedReactions(): FlaskState['completedReactions'] {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
+type DrawerTab = 'none' | 'challenges' | 'notebook' | 'journal';
 
 export default function App() {
   const [experimentId, setExperimentId] = useState<ExperimentId>('esterification');
+  const [progress, setProgress] = useState<LabProgressState>(() => loadProgressState());
   const [flask, setFlask] = useState<FlaskState>(() => ({
     ...createInitialFlaskState(),
-    completedReactions: loadCompletedReactions(),
+    completedReactions: loadProgressState().completedReactions,
   }));
   const [dockOpen, setDockOpen] = useState(true);
   const [panelCollapsed, setPanelCollapsed] = useState(
     () => typeof window !== 'undefined' && window.innerWidth < 768,
   );
+  const [drawerTab, setDrawerTab] = useState<DrawerTab>('none');
+  const [notebookFocusId, setNotebookFocusId] = useState<ReactionId | null>(null);
+  const [inspectMoleculeId, setInspectMoleculeId] = useState<ReagentId | null>(null);
+  const [openFaqId, setOpenFaqId] = useState<string | null>(null);
+  const [toastText, setToastText] = useState<string>('');
+  const [openPalmProgress, setOpenPalmProgress] = useState(0);
   const [guideOpen, setGuideOpen] = useState(false);
   const [arEnabled, setArEnabled] = useState(false);
   const [cameraStatus, setCameraStatus] = useState<CameraTrackerStatus>('off');
@@ -62,6 +79,9 @@ export default function App() {
   const [grabbedReagent, setGrabbedReagent] = useState<ReagentId | null>(null);
   const [pourTrigger, setPourTrigger] = useState<{ reagentId: ReagentId; seq: number } | null>(null);
   const pourSeqRef = useRef(0);
+  const audioRef = useRef<LabAudioEngine | null>(null);
+  const lastCompletedKeyRef = useRef<string>('');
+  const toastTimerRef = useRef<number | null>(null);
 
   // Mutable ref bridged directly from MediaPipe to Three.js without 60Hz React renders
   const handInputRef = useRef<ActiveHandInput>({
@@ -76,10 +96,36 @@ export default function App() {
       handSpan: 0.2,
       isFist: false,
       isTwoFingers: false,
+      isOpenPalm: false,
     },
   });
 
   const currentExperiment = EXPERIMENT_BY_ID[experimentId];
+
+  const showToast = useCallback((text: string) => {
+    setToastText(text);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToastText(''), 3400);
+  }, []);
+
+  // Initialize procedural Web Audio synthesizer once
+  useEffect(() => {
+    const engine = new LabAudioEngine();
+    engine.setEnabled(progress.soundEnabled);
+    audioRef.current = engine;
+    const unlock = () => engine.unlock();
+    window.addEventListener('pointerdown', unlock, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+      engine.dispose();
+      audioRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    audioRef.current?.setEnabled(progress.soundEnabled);
+  }, [progress.soundEnabled]);
 
   // Smooth chemical kinetics loop (runs gently at 10Hz for clean UI updates)
   useEffect(() => {
@@ -105,16 +151,12 @@ export default function App() {
     return () => window.clearInterval(id);
   }, []);
 
-  // Persist completed reactions to localStorage
+  // Persist progress state (completed reactions, challenges, quizzes, journal, sound) to localStorage
   useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(flask.completedReactions));
-    } catch {
-      // ignore storage quota errors
-    }
-  }, [flask.completedReactions]);
+    saveProgressState(progress);
+  }, [progress]);
 
-  // Keyboard shortcut H to toggle dock visibility cleanly
+  // Keyboard shortcuts (H to toggle dock, Escape to close dialogs/drawers)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
@@ -122,6 +164,8 @@ export default function App() {
         setDockOpen((v) => !v);
       } else if (e.key === 'Escape') {
         setGuideOpen(false);
+        setInspectMoleculeId(null);
+        setDrawerTab('none');
       }
     };
     window.addEventListener('keydown', onKey);
@@ -133,6 +177,63 @@ export default function App() {
     [flask, experimentId],
   );
 
+  const totalPoints = useMemo(() => computeTotalPoints(progress), [progress]);
+
+  const quickFaqs = useMemo(
+    () => getQuickFaqs(evaluation.activeReaction, currentExperiment.reagents),
+    [evaluation.activeReaction, currentExperiment.reagents],
+  );
+
+  // Drive ambient Web Audio boiling/bubbling levels gently from evaluation state
+  useEffect(() => {
+    audioRef.current?.updateAmbient(
+      flask.temperatureC,
+      evaluation.bubbleIntensity,
+      evaluation.totalVolumeMl,
+    );
+  }, [flask.temperatureC, evaluation.bubbleIntensity, evaluation.totalVolumeMl]);
+
+  // Record completed reactions into journal + check mission challenges + chime!
+  useEffect(() => {
+    if (evaluation.isComplete && evaluation.activeReaction !== 'none') {
+      const doneKey = `${experimentId}_${evaluation.activeReaction}`;
+      if (lastCompletedKeyRef.current !== doneKey) {
+        lastCompletedKeyRef.current = doneKey;
+        audioRef.current?.playCompleteChime();
+        setProgress((prev) => ({
+          ...prev,
+          completedReactions: prev.completedReactions.includes(evaluation.activeReaction)
+            ? prev.completedReactions
+            : [...prev.completedReactions, evaluation.activeReaction],
+          journal: recordJournalEntry(prev.journal, {
+            reactionId: evaluation.activeReaction,
+            title: evaluation.reactionTitle,
+            equation: evaluation.equation,
+            temperatureC: flask.temperatureC,
+            totalVolumeMl: evaluation.totalVolumeMl,
+            aromaLabel: evaluation.aromaLabel,
+          }),
+        }));
+      }
+    } else if (evaluation.totalVolumeMl === 0) {
+      lastCompletedKeyRef.current = '';
+    }
+
+    const newlyCompleted = CHALLENGES.filter(
+      (c) => !progress.completedChallenges.includes(c.id) && c.check(flask, evaluation),
+    );
+    if (newlyCompleted.length > 0) {
+      audioRef.current?.playSuccessPing();
+      setProgress((prev) => ({
+        ...prev,
+        completedChallenges: Array.from(
+          new Set([...prev.completedChallenges, ...newlyCompleted.map((c) => c.id)]),
+        ),
+      }));
+      showToast(`Hoàn thành thử thách: ${newlyCompleted[0].title} (+${newlyCompleted[0].points} điểm)`);
+    }
+  }, [evaluation, flask, experimentId, progress.completedChallenges, showToast]);
+
   // Sync key state attributes onto body for easy inspection/accessibility
   useEffect(() => {
     document.body.dataset.experiment = experimentId;
@@ -141,15 +242,20 @@ export default function App() {
   }, [experimentId, evaluation.phase, arEnabled]);
 
   const handlePourReagent = useCallback((reagentId: ReagentId, volumeMl?: number) => {
+    audioRef.current?.unlock();
+    audioRef.current?.playPour(0.5);
     setFlask((prev) => addReagent(prev, reagentId, volumeMl));
   }, []);
 
   const handleQuickPourClick = useCallback((reagentId: ReagentId) => {
+    audioRef.current?.unlock();
     pourSeqRef.current += 1;
     setPourTrigger({ reagentId, seq: pourSeqRef.current });
   }, []);
 
   const handleStirPulse = useCallback(() => {
+    audioRef.current?.unlock();
+    audioRef.current?.playStir();
     setFlask((prev) => ({
       ...prev,
       stirIntensity: Math.min(1, prev.stirIntensity + 0.58),
@@ -157,6 +263,7 @@ export default function App() {
   }, []);
 
   const handleToggleHeater = useCallback(() => {
+    audioRef.current?.unlock();
     setFlask((prev) => ({
       ...prev,
       heaterOn: !prev.heaterOn,
@@ -164,6 +271,8 @@ export default function App() {
   }, []);
 
   const handleResetFlask = useCallback(() => {
+    audioRef.current?.unlock();
+    lastCompletedKeyRef.current = '';
     setFlask((prev) => ({
       ...createInitialFlaskState(),
       completedReactions: prev.completedReactions,
@@ -171,11 +280,33 @@ export default function App() {
   }, []);
 
   const handleSelectExperiment = useCallback((id: ExperimentId) => {
+    lastCompletedKeyRef.current = '';
+    setOpenFaqId(null);
     setExperimentId(id);
     setFlask((prev) => ({
       ...createInitialFlaskState(),
       completedReactions: prev.completedReactions,
     }));
+  }, []);
+
+  const handleAnswerQuiz = useCallback((quizId: string, isCorrect: boolean) => {
+    if (!isCorrect) return;
+    audioRef.current?.unlock();
+    audioRef.current?.playSuccessPing();
+    setProgress((prev) =>
+      prev.correctQuizIds.includes(quizId)
+        ? prev
+        : { ...prev, correctQuizIds: [...prev.correctQuizIds, quizId] },
+    );
+  }, []);
+
+  const handleToggleSound = useCallback(() => {
+    setProgress((prev) => {
+      const nextEnabled = !prev.soundEnabled;
+      audioRef.current?.setEnabled(nextEnabled);
+      if (nextEnabled) audioRef.current?.unlock();
+      return { ...prev, soundEnabled: nextEnabled };
+    });
   }, []);
 
   const handleCameraStatusChange = useCallback((status: CameraTrackerStatus, msg?: string) => {
@@ -211,6 +342,9 @@ export default function App() {
         onPourReagent={handlePourReagent}
         onStirPulse={handleStirPulse}
         onToggleHeater={handleToggleHeater}
+        onResetFlask={handleResetFlask}
+        onInspectMolecule={setInspectMoleculeId}
+        onOpenPalmProgress={setOpenPalmProgress}
         onHoverReagent={setHoveredReagent}
         onGrabReagent={setGrabbedReagent}
       />
@@ -233,30 +367,11 @@ export default function App() {
           EsterLab AR
         </a>
 
-        {/* Zone 2: Chapter 1 experiment navigation tabs (full-width swipe row on mobile, scrollable centered row on desktop) */}
-        <nav
-          aria-label="Bài thí nghiệm Chương 1 Ester – Lipid"
-          className="order-3 mt-1 flex w-full min-w-0 items-center gap-1 overflow-x-auto border-t border-slate-800/80 pt-1 pb-0.5 md:order-2 md:mt-0 md:w-auto md:max-w-[calc(100vw-330px)] md:border-t-0 md:pt-0 md:pb-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-        >
-          {EXPERIMENTS.map((exp) => {
-            const isActive = exp.id === experimentId;
-            return (
-              <button
-                key={exp.id}
-                type="button"
-                aria-current={isActive ? 'page' : undefined}
-                onClick={() => handleSelectExperiment(exp.id)}
-                className={`shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-colors md:px-3 md:py-1.5 md:text-[13px] ${
-                  isActive
-                    ? 'bg-sky-500/20 text-sky-300'
-                    : 'text-slate-400 hover:bg-slate-800/80 hover:text-slate-100'
-                }`}
-              >
-                {exp.tabLabel}
-              </button>
-            );
-          })}
-        </nav>
+        {/* Zone 2: Chapter 1 experiment navigation tabs with draggable slider & arrows */}
+        <ExperimentNavBar
+          experimentId={experimentId}
+          onSelectExperiment={handleSelectExperiment}
+        />
 
         {/* Zone 3: Single primary action (AR Camera toggle) */}
         <div className="order-2 shrink-0 md:order-3">
@@ -296,7 +411,7 @@ export default function App() {
       {/* Compact Top-Left Lab Readout Card (Equation, Phase, Temperature & Observation) */}
       <aside
         aria-label="Thông tin phản ứng hiện tại"
-        className="fixed left-2.5 top-[78px] z-10 w-[calc(100vw-20px)] max-w-[295px] rounded-xl border border-slate-700/75 text-slate-100 shadow-xl md:left-5 md:top-[68px]"
+        className="fixed left-2.5 top-[94px] z-10 w-[calc(100vw-20px)] max-w-[295px] rounded-xl border border-slate-700/75 text-slate-100 shadow-xl md:left-5 md:top-[68px]"
         style={{ backgroundColor: 'rgba(13, 20, 32, 0.88)' }}
       >
         <div className="flex items-center justify-between gap-2 px-3 py-1.5 md:px-4 md:py-3">
@@ -326,10 +441,16 @@ export default function App() {
         </div>
 
         {!panelCollapsed && (
-          <div className="border-t border-slate-700/60 px-4 pb-3.5 pt-2.5">
+          <div className="max-h-[55dvh] overflow-y-auto border-t border-slate-700/60 px-4 pb-3.5 pt-2.5">
             <p className="rounded-lg bg-slate-900/90 px-2.5 py-2 font-mono text-[11.5px] leading-snug text-sky-200">
               {evaluation.totalVolumeMl > 0 ? evaluation.equation : currentExperiment.equation}
             </p>
+
+            {evaluation.aromaLabel && (
+              <p className="mt-2 rounded-lg border border-amber-500/35 bg-amber-950/35 px-2.5 py-1.5 text-[11.5px] font-medium text-amber-200">
+                Hương thơm: {evaluation.aromaLabel}
+              </p>
+            )}
 
             {evaluation.activeReaction !== 'none' && (
               <div className="mt-2.5">
@@ -367,6 +488,20 @@ export default function App() {
               </p>
             )}
 
+            {evaluation.isComplete && evaluation.activeReaction !== 'none' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setNotebookFocusId(evaluation.activeReaction);
+                  setDrawerTab('notebook');
+                }}
+                className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-200 ring-1 ring-emerald-500/45 transition-colors hover:bg-emerald-500/30"
+              >
+                <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                Mở thẻ kiến thức & câu hỏi
+              </button>
+            )}
+
             {/* Quiet unboxed layer legend when liquid has separated into two distinct phases */}
             {evaluation.topLayer && (
               <div className="mt-2.5 flex flex-col gap-1 border-t border-slate-700/50 pt-2 text-[11px] text-slate-300">
@@ -389,6 +524,36 @@ export default function App() {
               </div>
             )}
 
+            {/* Contextual quick Q&A */}
+            {quickFaqs.length > 0 && (
+              <div className="mt-2.5 space-y-1 border-t border-slate-700/50 pt-2">
+                <div className="flex items-center gap-1 text-[10.5px] font-medium text-slate-400">
+                  <HelpCircle className="h-3 w-3 text-sky-400" aria-hidden="true" />
+                  Hỏi nhanh
+                </div>
+                {quickFaqs.map((faq) => {
+                  const isOpen = openFaqId === faq.id;
+                  return (
+                    <div key={faq.id}>
+                      <button
+                        type="button"
+                        onClick={() => setOpenFaqId(isOpen ? null : faq.id)}
+                        aria-expanded={isOpen}
+                        className="w-full rounded-md px-2 py-1 text-left text-[11px] font-medium text-sky-200 transition-colors hover:bg-slate-800/80"
+                      >
+                        {faq.question}
+                      </button>
+                      {isOpen && (
+                        <p className="mt-0.5 rounded-md bg-slate-900/85 px-2.5 py-1.5 text-[11px] leading-relaxed text-slate-300">
+                          {faq.answer}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
             {activeFocusReagent && (
               <div className="mt-2 border-t border-slate-700/50 pt-2 text-[11px] text-slate-300">
                 <span className="font-semibold text-white">
@@ -404,35 +569,151 @@ export default function App() {
 
       {/* Layer 4: Collapsible Bottom Control Dock (Zero Mid-Screen Occlusion) */}
       <div className="pointer-events-none fixed inset-x-0 bottom-2.5 z-20 flex flex-col items-center px-2.5 md:bottom-5 md:px-3">
+        {/* Slide-up Learning Drawers (Challenges, Reaction Notebook & Quizzes, Journal & Report Export) */}
+        <ChallengesDrawer
+          open={drawerTab === 'challenges'}
+          completedChallenges={progress.completedChallenges}
+          totalPoints={totalPoints}
+          onClose={() => setDrawerTab('none')}
+          onStartExperiment={handleSelectExperiment}
+        />
+        <NotebookDrawer
+          open={drawerTab === 'notebook'}
+          focusReactionId={notebookFocusId}
+          completedReactions={progress.completedReactions}
+          correctQuizIds={progress.correctQuizIds}
+          onAnswerQuiz={handleAnswerQuiz}
+          onInspectMolecule={(rid) => setInspectMoleculeId(rid)}
+          onOpenExperiment={handleSelectExperiment}
+          onClose={() => setDrawerTab('none')}
+        />
+        <JournalDrawer
+          open={drawerTab === 'journal'}
+          progress={progress}
+          totalPoints={totalPoints}
+          onDeleteEntry={(id) =>
+            setProgress((prev) => ({
+              ...prev,
+              journal: prev.journal.filter((j) => j.id !== id),
+            }))
+          }
+          onClearJournal={() =>
+            setProgress((prev) => ({ ...prev, journal: [] }))
+          }
+          onClose={() => setDrawerTab('none')}
+        />
+
         <div className="mb-1 flex flex-wrap items-center justify-center gap-1.5">
-          {(cameraMessage || activeGesture) && (
+          {toastText && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="pointer-events-none max-w-[calc(100vw-24px)] truncate rounded-lg border border-emerald-500/60 px-3 py-1 text-[11px] font-semibold text-emerald-200 shadow-lg"
+              style={{ backgroundColor: 'rgba(13, 20, 32, 0.94)' }}
+            >
+              {toastText}
+            </div>
+          )}
+          {!toastText && (cameraMessage || activeGesture || openPalmProgress > 0) && (
             <div
               role="status"
               aria-live="polite"
               className="pointer-events-none max-w-[calc(100vw-160px)] truncate rounded-lg border border-sky-500/50 px-2.5 py-1 text-[11px] font-medium text-sky-200 shadow-lg"
               style={{ backgroundColor: 'rgba(13, 20, 32, 0.92)' }}
             >
-              {activeGesture
-                ? getGestureLabelVi(activeGesture.gesture)
-                : cameraMessage}
+              {openPalmProgress > 0
+                ? `Giữ mở 5 ngón để làm mới (${Math.round(openPalmProgress * 100)}%)`
+                : activeGesture
+                  ? getGestureLabelVi(activeGesture.gesture)
+                  : cameraMessage}
             </div>
           )}
+
+          {/* Compact Learning Tabs & Audio Switch */}
+          <div
+            className="pointer-events-auto flex items-center gap-1 rounded-t-lg border border-b-0 border-slate-700/80 px-1.5 py-1"
+            style={{ backgroundColor: 'rgba(13, 20, 32, 0.92)' }}
+          >
+            <button
+              type="button"
+              onClick={() => setDrawerTab((v) => (v === 'challenges' ? 'none' : 'challenges'))}
+              aria-pressed={drawerTab === 'challenges'}
+              className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium transition-colors tabular-nums ${
+                drawerTab === 'challenges'
+                  ? 'bg-amber-500 text-slate-950'
+                  : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+              }`}
+            >
+              <Trophy className="h-3 w-3" aria-hidden="true" />
+              <span>Thử thách</span>
+              <span className="hidden sm:inline">
+                ({progress.completedChallenges.length}/{CHALLENGES.length})
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setNotebookFocusId(
+                  evaluation.activeReaction !== 'none' ? evaluation.activeReaction : null,
+                );
+                setDrawerTab((v) => (v === 'notebook' ? 'none' : 'notebook'));
+              }}
+              aria-pressed={drawerTab === 'notebook'}
+              className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                drawerTab === 'notebook'
+                  ? 'bg-sky-500 text-slate-950'
+                  : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+              }`}
+            >
+              <BookOpen className="h-3 w-3" aria-hidden="true" />
+              <span>Sổ tay</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setDrawerTab((v) => (v === 'journal' ? 'none' : 'journal'))}
+              aria-pressed={drawerTab === 'journal'}
+              className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                drawerTab === 'journal'
+                  ? 'bg-emerald-500 text-slate-950'
+                  : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+              }`}
+            >
+              <ClipboardList className="h-3 w-3" aria-hidden="true" />
+              <span>Nhật ký</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleToggleSound}
+              aria-label={progress.soundEnabled ? 'Tắt âm thanh phòng thí nghiệm' : 'Bật âm thanh phòng thí nghiệm'}
+              aria-pressed={progress.soundEnabled}
+              className="inline-flex h-5.5 w-6 items-center justify-center rounded text-slate-300 transition-colors hover:bg-slate-800 hover:text-white"
+            >
+              {progress.soundEnabled ? (
+                <Volume2 className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+              ) : (
+                <VolumeX className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+              )}
+            </button>
+          </div>
+
           <button
             type="button"
             onClick={() => setDockOpen((v) => !v)}
             aria-expanded={dockOpen}
-            className="pointer-events-auto inline-flex items-center gap-1.5 rounded-t-lg border border-b-0 border-slate-700/80 px-3 py-1 text-[11px] font-medium text-slate-300 transition-colors hover:text-white"
+            className="pointer-events-auto inline-flex items-center gap-1 rounded-t-lg border border-b-0 border-slate-700/80 px-2.5 py-1 text-[11px] font-medium text-slate-300 transition-colors hover:text-white"
             style={{ backgroundColor: 'rgba(13, 20, 32, 0.90)' }}
           >
             {dockOpen ? (
               <>
                 <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-                Ẩn bảng điều khiển
+                <span className="hidden sm:inline">Ẩn bảng điều khiển</span>
+                <span className="sm:hidden">Ẩn</span>
               </>
             ) : (
               <>
                 <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
-                Mở bảng điều khiển
+                <span className="hidden sm:inline">Mở bảng điều khiển</span>
+                <span className="sm:hidden">Mở</span>
               </>
             )}
           </button>
@@ -440,7 +721,7 @@ export default function App() {
 
         {dockOpen && (
           <div
-            className="pointer-events-auto flex w-full max-w-[1140px] flex-col gap-2 rounded-2xl border border-slate-700/80 p-2 shadow-2xl md:flex-row md:items-center md:justify-between md:gap-4 md:px-4 md:py-3"
+            className="pointer-events-auto flex w-full max-w-[1280px] flex-col gap-2 rounded-2xl border border-slate-700/80 p-2 shadow-2xl md:flex-row md:items-center md:justify-between md:gap-3 md:px-4 md:py-3"
             style={{ backgroundColor: 'rgba(13, 20, 32, 0.92)' }}
           >
             {/* Quick Pour Reagent Buttons (accessible complement to 3D drag / AR pinch-tilt) */}
@@ -448,7 +729,7 @@ export default function App() {
               role="group"
               aria-label="Rót nhanh hóa chất vào bình"
               className={`flex min-w-0 items-center gap-1.5 pb-0.5 md:pb-0 ${
-                currentExperiment.reagents.length <= 6
+                currentExperiment.reagents.length <= 7
                   ? 'flex-wrap justify-center md:flex-nowrap md:justify-start'
                   : 'overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
               }`}
@@ -536,6 +817,12 @@ export default function App() {
 
       {/* Hand Gesture Guide Modal */}
       <HandGuideDialog open={guideOpen} onClose={() => setGuideOpen(false)} />
+
+      {/* 3D Ball-and-Stick Molecule Viewer Modal */}
+      <MoleculeViewerDialog
+        reagentId={inspectMoleculeId}
+        onClose={() => setInspectMoleculeId(null)}
+      />
     </div>
   );
 }

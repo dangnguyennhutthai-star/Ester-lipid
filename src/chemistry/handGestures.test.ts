@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  createShakeDetectorState,
   interpretHandLandmarks,
   mapVideoPointToCover,
   shouldPourBottle,
+  updateHorizontalShake,
   type Point3D,
 } from './handGestures';
 
@@ -34,10 +36,11 @@ function makeOpenHand(): Point3D[] {
   ];
 }
 
-test('open hand reports point gesture with mirrored cursor X', () => {
+test('open 5-finger palm reports open_palm gesture with mirrored cursor X', () => {
   const lm = makeOpenHand();
   const state = interpretHandLandmarks(lm, false, true);
-  assert.equal(state.gesture, 'point');
+  assert.equal(state.isOpenPalm, true);
+  assert.equal(state.gesture, 'open_palm');
   assert.equal(state.isPinching, false);
   assert.ok(Math.abs(state.cursorX - 0.6) < 0.02);
 });
@@ -91,7 +94,19 @@ test('two extended fingers (victory/peace) reports peace gesture for heater togg
   // Open palm (all 4 fingers extended) must NOT report peace
   const open = interpretHandLandmarks(makeOpenHand(), false, true);
   assert.equal(open.isTwoFingers, false);
-  assert.equal(open.gesture, 'point');
+  assert.equal(open.gesture, 'open_palm');
+});
+
+test('horizontal hand shake detector triggers stir after rapid direction reversals', () => {
+  let st = createShakeDetectorState();
+  let triggered = false;
+  const xs = [0.3, 0.7, 0.28, 0.72, 0.25];
+  for (const x of xs) {
+    const res = updateHorizontalShake(st, x, 100);
+    st = res.next;
+    if (res.triggered) triggered = true;
+  }
+  assert.equal(triggered, true);
 });
 
 test('mapVideoPointToCover accounts for horizontal crop on portrait phones', () => {

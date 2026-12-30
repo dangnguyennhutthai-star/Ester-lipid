@@ -76,6 +76,17 @@ export function computeBottleLayout(count: number, aspect: number): BottleSlot[]
       [2.95, -0.05],
       [4.15, 0.92],
     ];
+  } else if (count === 7) {
+    // Balanced 3-left / 4-right flanking rack keeping far-left back corner clear of the readout card
+    raw = [
+      [-4.05, 1.12],
+      [-2.35, 1.22],
+      [-2.20, -0.30],
+      [2.05, -0.32],
+      [3.75, -0.14],
+      [2.35, 1.22],
+      [4.05, 1.12],
+    ];
   } else {
     // Two-tier staggered flanking rack for sandbox mode (keeps central beaker 100% unobstructed!)
     const backCount = Math.ceil(count / 2);

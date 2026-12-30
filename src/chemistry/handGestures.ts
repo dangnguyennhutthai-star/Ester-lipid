@@ -4,7 +4,7 @@ export interface Point3D {
   z?: number;
 }
 
-export type HandGestureType = 'idle' | 'point' | 'pinch' | 'pour' | 'fist' | 'peace';
+export type HandGestureType = 'idle' | 'point' | 'pinch' | 'pour' | 'fist' | 'peace' | 'open_palm';
 
 export interface HandGestureState {
   gesture: HandGestureType;
@@ -16,6 +16,7 @@ export interface HandGestureState {
   handSpan: number;
   isFist: boolean;
   isTwoFingers: boolean;
+  isOpenPalm: boolean;
 }
 
 export const HAND_CONNECTIONS: Array<[number, number]> = [
@@ -53,6 +54,7 @@ export function interpretHandLandmarks(
       handSpan: 0.2,
       isFist: false,
       isTwoFingers: false,
+      isOpenPalm: false,
     };
   }
 
@@ -104,6 +106,19 @@ export function interpretHandLandmarks(
     isFingerFolded(pinkyTip, pinkyPip) &&
     indexMiddleSpread > 0.24;
 
+  // Detect open 5-finger palm (all 4 fingers + thumb spread away from palm) for hold-to-reset
+  const thumbOut = dist2D(thumbTip, indexMcp) / palmScale > 0.45;
+  const isOpenPalm =
+    !isPinching &&
+    !isFist &&
+    !isTwoFingers &&
+    thumbOut &&
+    isFingerExtended(indexTip, indexPip) &&
+    isFingerExtended(middleTip, middlePip) &&
+    isFingerExtended(ringTip, ringPip) &&
+    isFingerExtended(pinkyTip, pinkyPip) &&
+    indexMiddleSpread > 0.20;
+
   // Palm roll angle relative to horizontal: keep dx positive when hand is upright so atan2 centers on 0
   const rawDx = mirrorX ? indexMcp.x - pinkyMcp.x : pinkyMcp.x - indexMcp.x;
   const dx = Math.abs(rawDx) < 0.001 ? 0.001 : Math.abs(rawDx);
@@ -125,6 +140,8 @@ export function interpretHandLandmarks(
     gesture = 'pour';
   } else if (isPinching) {
     gesture = 'pinch';
+  } else if (isOpenPalm) {
+    gesture = 'open_palm';
   }
 
   return {
@@ -137,6 +154,7 @@ export function interpretHandLandmarks(
     handSpan: palmScale,
     isFist,
     isTwoFingers,
+    isOpenPalm,
   };
 }
 
@@ -154,11 +172,65 @@ export function getGestureLabelVi(gesture: HandGestureType): string {
       return 'Nắm tay khuấy';
     case 'peace':
       return '2 ngón: Bật/Tắt đun';
+    case 'open_palm':
+      return 'Mở 5 ngón: Giữ để làm mới bình';
     case 'point':
       return 'Đang trỏ AR';
     default:
       return 'Chờ nhận diện tay';
   }
+}
+
+export interface ShakeDetectorState {
+  lastX: number;
+  lastDir: number; // -1, 0, 1
+  reversals: number;
+  windowMs: number;
+}
+
+export function createShakeDetectorState(): ShakeDetectorState {
+  return { lastX: 0.5, lastDir: 0, reversals: 0, windowMs: 0 };
+}
+
+/**
+ * Detects deliberate horizontal hand shaking to stir the beaker contents in AR.
+ * Returns { next, triggered }.
+ */
+export function updateHorizontalShake(
+  prev: ShakeDetectorState,
+  cursorX: number,
+  dtMs: number,
+): { next: ShakeDetectorState; triggered: boolean } {
+  const dx = cursorX - prev.lastX;
+  const speed = Math.abs(dx) / Math.max(16, dtMs); // normalized width / ms
+  let windowMs = prev.windowMs + dtMs;
+  let reversals = prev.reversals;
+  let lastDir = prev.lastDir;
+
+  if (windowMs > 850) {
+    reversals = 0;
+    windowMs = 0;
+  }
+
+  if (speed > 0.00075 && Math.abs(dx) > 0.015) {
+    const dir = dx > 0 ? 1 : -1;
+    if (lastDir !== 0 && dir !== lastDir) {
+      reversals += 1;
+      windowMs = 0;
+    }
+    lastDir = dir;
+  }
+
+  if (reversals >= 3) {
+    return {
+      next: { lastX: cursorX, lastDir, reversals: 0, windowMs: 0 },
+      triggered: true,
+    };
+  }
+  return {
+    next: { lastX: cursorX, lastDir, reversals, windowMs },
+    triggered: false,
+  };
 }
 
 /**

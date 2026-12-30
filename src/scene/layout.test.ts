@@ -4,7 +4,7 @@ import { computeBottleLayout, computeCameraFit, computeVesselZ } from './layout'
 
 test('portrait phone layout keeps every bottle strictly inside horizontal viewport frustum', () => {
   const portraitAspects = [0.46, 0.56, 0.68]; // tall phone, standard phone, compact split screen
-  const counts = [3, 4, 5, 6, 12, 13];
+  const counts = [3, 4, 5, 6, 7, 12, 13];
 
   for (const aspect of portraitAspects) {
     for (const count of counts) {

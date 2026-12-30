@@ -24,7 +24,10 @@ export type ReactionId =
   | 'fatty_acid_bromine_addition'
   | 'fatty_acid_bromine_no_reaction'
   | 'hydrogenation'
-  | 'hydrogenation_no_reaction';
+  | 'hydrogenation_no_reaction'
+  | 'isoamyl_acetate_synthesis'
+  | 'ethyl_butyrate_synthesis'
+  | 'benzyl_acetate_synthesis';
 
 export type PhaseKind = 'empty' | 'homogeneous' | 'two_layers' | 'emulsion_foam' | 'salted_soap';
 
@@ -58,6 +61,8 @@ export interface ReactionEvaluation {
   isComplete: boolean;
   bubbleIntensity: number; // 0..1
   vaporIntensity: number; // 0..1
+  vaporTint?: string;
+  aromaLabel?: string;
   foamAmount: number; // 0..1
   bottomLayer: LiquidLayerVisual;
   topLayer: LiquidLayerVisual | null;
@@ -153,6 +158,15 @@ export function detectReaction(contents: Partial<Record<ReagentId, number>>): Re
   if (fat && has('H2O') && has('H2SO4')) {
     return 'lipid_hydrolysis_acid';
   }
+  if (has('CH3COOH') && has('ISOAMYL_OH')) {
+    return 'isoamyl_acetate_synthesis';
+  }
+  if (has('BUTYRIC_ACID') && has('C2H5OH')) {
+    return 'ethyl_butyrate_synthesis';
+  }
+  if (has('CH3COOH') && has('BENZYL_OH')) {
+    return 'benzyl_acetate_synthesis';
+  }
   if (has('CH3COOC2H5') && has('NaOH')) {
     return 'saponification';
   }
@@ -215,7 +229,12 @@ export function advanceFlaskState(state: FlaskState, dtSeconds: number): FlaskSt
 
   // Compute realistic kinetic rate based on catalyst, temperature, unsaturation, and stirring
   let rate = 0;
-  if (reaction === 'esterification') {
+  if (
+    reaction === 'esterification' ||
+    reaction === 'isoamyl_acetate_synthesis' ||
+    reaction === 'ethyl_butyrate_synthesis' ||
+    reaction === 'benzyl_acetate_synthesis'
+  ) {
     const catalystBoost = has('H2SO4') ? 1.8 : 0.15;
     if (nextTemp >= 52) {
       const thermal = (nextTemp - 48) / 34;
@@ -415,6 +434,8 @@ export function evaluateReaction(
       isComplete,
       bubbleIntensity: Math.max(hotBoiling * 0.75, p > 0.05 && p < 0.96 ? 0.55 : 0.08),
       vaporIntensity: Math.max(hotBoiling * 0.6, p > 0.25 ? 0.7 : 0),
+      vaporTint: p > 0.28 ? '#fef08a' : undefined,
+      aromaLabel: p > 0.28 ? 'Mùi hoa quả chín (dầu chuối)' : undefined,
       foamAmount: 0,
       bottomLayer: {
         color: lowerColor,
@@ -432,6 +453,109 @@ export function evaluateReaction(
             opacity: saltAdded ? 0.86 : 0.78,
             fraction: saltAdded ? 0.34 : 0.32,
             label: 'Etyl axetat (CH₃COOC₂H₅)',
+          }
+        : null,
+      reagentList,
+      hintText: hint,
+    };
+  }
+
+  if (
+    reaction === 'isoamyl_acetate_synthesis' ||
+    reaction === 'ethyl_butyrate_synthesis' ||
+    reaction === 'benzyl_acetate_synthesis'
+  ) {
+    const config =
+      reaction === 'isoamyl_acetate_synthesis'
+        ? {
+            title: 'Tổng hợp Isoamyl acetate',
+            equation: 'CH₃COOH + C₅H₁₁OH ⇌ CH₃COOC₅H₁₁ + H₂O',
+            productName: 'Isoamyl acetate',
+            productFormula: 'CH₃COOC₅H₁₁',
+            topHex: '#fde047',
+            vaporHex: '#fef08a',
+            aroma: 'Mùi chuối chín thơm ngát',
+            obsDone: 'Đã tổng hợp isoamyl acetate (dầu chuối) nhẹ hơn nước, nổi lớp vàng óng kèm mùi chuối chín rõ rệt.',
+          }
+        : reaction === 'ethyl_butyrate_synthesis'
+          ? {
+              title: 'Tổng hợp Ethyl butyrate',
+              equation: 'C₃H₇COOH + C₂H₅OH ⇌ C₃H₇COOC₂H₅ + H₂O',
+              productName: 'Ethyl butyrate',
+              productFormula: 'C₃H₇COOC₂H₅',
+              topHex: '#fbbf24',
+              vaporHex: '#fed7aa',
+              aroma: 'Mùi dứa chín tươi mát',
+              obsDone: 'Đã tạo ethyl butyrate có mùi dứa chín đặc trưng, xóa tan mùi gắt ban đầu của acid butyric.',
+            }
+          : {
+              title: 'Tổng hợp Benzyl acetate',
+              equation: 'CH₃COOH + C₆H₅CH₂OH ⇌ CH₃COOCH₂C₆H₅ + H₂O',
+              productName: 'Benzyl acetate',
+              productFormula: 'CH₃COOCH₂C₆H₅',
+              topHex: '#e9d5ff',
+              vaporHex: '#f5d0fe',
+              aroma: 'Mùi hoa nhài dịu ngọt',
+              obsDone: 'Đã tạo benzyl acetate nổi lên lớp trên với hương thơm hoa nhài đặc trưng (dùng trong nước hoa).',
+            };
+
+    const hasCat = has('H2SO4');
+    const esterCreated = p > 0.25;
+    const showsTwoLayers = esterCreated && (waterAdded || saltAdded || p > 0.5);
+    const lowerColor = saltAdded ? '#d5f3f8' : hasCat ? '#f1e4c9' : '#e0f2fe';
+    const upperColor = lerpHexColor('#f1f5f9', config.topHex, Math.min(1, p * 0.8 + 0.15));
+
+    let hint = '';
+    if (!hasCat) hint = 'Thêm xúc tác H₂SO₄ đặc để phản ứng ester hóa xảy ra nhanh hơn.';
+    else if (!state.heaterOn && p < 0.96) hint = 'Bật Đun nóng (đạt ~72°C) để tạo ester và giải phóng hương thơm.';
+    else if (p >= 0.96 && !saltAdded) {
+      hint = 'Rót thêm NaCl bão hòa để lớp ester thơm nổi tách biệt rõ hơn.';
+    }
+
+    return {
+      totalVolumeMl,
+      activeReaction: reaction,
+      reactionTitle: config.title,
+      equation: config.equation,
+      conditionText: hasCat ? 'H₂SO₄ đặc, t°' : 'Thiếu xúc tác H₂SO₄ đặc',
+      phase: showsTwoLayers ? 'two_layers' : 'homogeneous',
+      phaseLabel: showsTwoLayers
+        ? saltAdded
+          ? 'Tách 2 lớp rõ (NaCl bão hòa)'
+          : 'Tách lớp ester thơm'
+        : 'Hỗn hợp đang đun',
+      observation: isComplete
+        ? saltAdded
+          ? `${config.obsDone} NaCl bão hòa giúp lớp ester nổi tách hoàn toàn.`
+          : config.obsDone
+        : p > 0.12
+          ? `Phản ứng đang tạo ${config.productName}, hơi thơm (${config.aroma.toLowerCase()}) bốc lên.`
+          : hasCat
+            ? 'Đã có đủ chất phản ứng và H₂SO₄ đặc. Hãy bật Đun nóng.'
+            : 'Các chất đã hòa trộn. Nên thêm H₂SO₄ đặc làm xúc tác & hút nước.',
+      progress: p,
+      isComplete,
+      bubbleIntensity: Math.max(hotBoiling * 0.72, p > 0.05 && p < 0.96 ? 0.52 : 0.08),
+      vaporIntensity: Math.max(hotBoiling * 0.58, p > 0.2 ? 0.82 : 0),
+      vaporTint: p > 0.2 ? config.vaporHex : undefined,
+      aromaLabel: p > 0.2 ? config.aroma : undefined,
+      foamAmount: 0,
+      bottomLayer: {
+        color: lowerColor,
+        opacity: 0.6,
+        fraction: showsTwoLayers ? 0.66 : 1,
+        label: showsTwoLayers
+          ? saltAdded
+            ? 'Lớp NaCl bão hòa & H₂SO₄'
+            : 'Lớp nước, axit & H₂SO₄'
+          : 'Dung dịch phản ứng',
+      },
+      topLayer: showsTwoLayers
+        ? {
+            color: upperColor,
+            opacity: saltAdded ? 0.88 : 0.8,
+            fraction: 0.34,
+            label: `${config.productName} (${config.productFormula})`,
           }
         : null,
       reagentList,

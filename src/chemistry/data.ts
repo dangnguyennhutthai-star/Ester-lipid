@@ -19,10 +19,14 @@ export type ReagentId =
   | 'STEARIC_ACID'
   | 'PALMITIC_ACID'
   | 'BR2'
-  | 'PHENOL';
+  | 'PHENOL'
+  | 'ISOAMYL_OH'
+  | 'BUTYRIC_ACID'
+  | 'BENZYL_OH';
 
 export type ExperimentId =
   | 'esterification'
+  | 'fragrant_esters'
   | 'acid_hydrolysis'
   | 'saponification'
   | 'lipid_soap'
@@ -431,6 +435,60 @@ export const REAGENTS: Record<ReagentId, ReagentSpec> = {
     hazardText: 'An toàn',
     pourVolumeMl: 5,
   },
+  ISOAMYL_OH: {
+    id: 'ISOAMYL_OH',
+    shortName: 'Ancol isoamylic',
+    formula: 'C₅H₁₁OH',
+    fullName: 'Ancol isoamylic (3-metylbutan-1-ol)',
+    roleLabel: 'Tạo mùi chuối chín',
+    molarMass: '88 g/mol',
+    liquidColor: '#fef9c3',
+    liquidOpacity: 0.56,
+    glassTint: '#fefce8',
+    labelAccent: '#eab308',
+    capColor: '#a16207',
+    density: 0.81,
+    polar: true,
+    hazardText: 'Dễ cháy',
+    pourVolumeMl: 15,
+    smell: 'Mùi hăng nhẹ, tạo ester mùi chuối chín',
+  },
+  BUTYRIC_ACID: {
+    id: 'BUTYRIC_ACID',
+    shortName: 'Acid butyric',
+    formula: 'C₃H₇COOH',
+    fullName: 'Acid butyric (acid butanoic)',
+    roleLabel: 'Tạo mùi dứa chín',
+    molarMass: '88 g/mol',
+    liquidColor: '#fed7aa',
+    liquidOpacity: 0.58,
+    glassTint: '#fff7ed',
+    labelAccent: '#f97316',
+    capColor: '#c2410c',
+    density: 0.96,
+    polar: true,
+    hazardText: 'Ăn mòn nhẹ · Mùi gắt',
+    pourVolumeMl: 15,
+    smell: 'Mùi bơ ôi nồng, tạo ester mùi dứa chín',
+  },
+  BENZYL_OH: {
+    id: 'BENZYL_OH',
+    shortName: 'Ancol benzylic',
+    formula: 'C₆H₅CH₂OH',
+    fullName: 'Ancol benzylic (phenylmetanol)',
+    roleLabel: 'Tạo mùi hoa nhài',
+    molarMass: '108 g/mol',
+    liquidColor: '#f5d0fe',
+    liquidOpacity: 0.56,
+    glassTint: '#fdf4ff',
+    labelAccent: '#c084fc',
+    capColor: '#7e22ce',
+    density: 1.04,
+    polar: true,
+    hazardText: 'Ít độc',
+    pourVolumeMl: 15,
+    smell: 'Mùi thơm dịu nhẹ, tạo ester mùi hoa nhài',
+  },
 };
 
 export interface FatSpec {
@@ -653,6 +711,19 @@ export const EXPERIMENTS: ExperimentSpec[] = [
     needsStir: false,
     targetTempC: 70,
     goalSummary: 'Rót CH₃COOH, C₂H₅OH, H₂SO₄ đặc rồi đun nóng. Thêm H₂O hoặc NaCl bão hòa để lớp etyl axetat tách nổi rõ hơn.',
+  },
+  {
+    id: 'fragrant_esters',
+    tabLabel: 'Ester mùi thơm',
+    title: 'Điều chế ester có mùi thơm tự nhiên',
+    subtitle: 'Tổng hợp hương chuối chín, hương dứa và hương hoa nhài',
+    equation: 'RCOOH + R′OH ⇌ RCOOR′ + H₂O',
+    reagents: ['CH3COOH', 'ISOAMYL_OH', 'C2H5OH', 'BUTYRIC_ACID', 'BENZYL_OH', 'H2SO4', 'NACL'],
+    recommendedOrder: ['CH3COOH', 'ISOAMYL_OH', 'H2SO4', 'NACL'],
+    needsHeat: true,
+    needsStir: false,
+    targetTempC: 72,
+    goalSummary: 'Phối hợp CH₃COOH + Ancol isoamylic (chuối), Acid butyric + C₂H₅OH (dứa), hoặc CH₃COOH + Ancol benzylic (hoa nhài) cùng H₂SO₄ đặc rồi đun nóng.',
   },
   {
     id: 'acid_hydrolysis',

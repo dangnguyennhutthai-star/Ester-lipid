@@ -278,3 +278,20 @@ test('catalytic hydrogenation hardens unsaturated fats/acids and ignores saturat
   }
 });
 
+test('fragrant ester syntheses produce aroma labels and tinted vapor', () => {
+  const cases = [
+    { a: 'CH3COOH' as const, b: 'ISOAMYL_OH' as const, rxn: 'isoamyl_acetate_synthesis' as const, aroma: /chuối/i },
+    { a: 'BUTYRIC_ACID' as const, b: 'C2H5OH' as const, rxn: 'ethyl_butyrate_synthesis' as const, aroma: /dứa/i },
+    { a: 'CH3COOH' as const, b: 'BENZYL_OH' as const, rxn: 'benzyl_acetate_synthesis' as const, aroma: /hoa nhài/i },
+  ];
+  for (const c of cases) {
+    let st = addReagent(addReagent(addReagent(createInitialFlaskState(), c.a), c.b), 'H2SO4');
+    assert.equal(detectReaction(st.contents), c.rxn);
+    st = { ...st, heaterOn: true };
+    for (let i = 0; i < 120; i++) st = advanceFlaskState(st, 0.2);
+    const ev = evaluateReaction(st, 'fragrant_esters');
+    assert.equal(ev.isComplete, true);
+    assert.ok(ev.vaporTint);
+    assert.match(ev.aromaLabel ?? '', c.aroma);
+  }
+});
